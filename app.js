@@ -16,7 +16,7 @@ function defaultProfile(){
       rateHistory: [
          { from: '2025-01-01', base: 35.1301, transport: 11.93, tea: 18.36 },
          { from: '2026-07-01', base: 36.1837, transport: 12.32, tea: 19.08 },
-         { from: '2026-11-18', base: 36.9256, transport: 12.32, tea: 19.08 }
+         { from: '2026-09-10', base: 36.9256, transport: 12.32, tea: 19.08 }
          ]
    };
 }
@@ -49,8 +49,10 @@ function saveOpenShift(o){
 }
 
 let profile = loadProfile();
-if(!profile.rateHistory.some(r => r.from === '2026-11-18')){
-   profile.rateHistory.push({ from: '2026-11-18', base: 36.9256, transport: 12.32, tea: 19.08 });
+// The 2026-09-15 payslip shows 36.9256 from 2026-09-10. Earlier app versions stored 2026-11-18.
+if(!profile.rateHistory.some(r => r.from === '2026-09-10')){
+   profile.rateHistory = profile.rateHistory.filter(r => !(r.from === '2026-11-18' && r.base === 36.9256));
+   profile.rateHistory.push({ from: '2026-09-10', base: 36.9256, transport: 12.32, tea: 19.08 });
    saveProfile(profile);
 }
 let shifts = loadShifts();
