@@ -1,8 +1,8 @@
 /* Minimal offline app-shell cache so the app can be added to the home screen
    and reopened without a network connection. Data itself lives in localStorage,
    not here, so this only needs to cache the static files. */
-const CACHE_NAME = 'qpv-cache-v1';
-const ASSETS = ['./', './index.html', './app.js', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = 'qpv-cache-v4';
+const ASSETS = ['./', './index.html', './pay-cycle.js', './pay-rules.js', './app.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

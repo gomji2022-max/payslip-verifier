@@ -19,7 +19,7 @@
   *{box-sizing:border-box;}
   body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);
     padding-bottom:76px;}
-  header.top{background:var(--red);color:#fff;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;
+  header.top{background:var(--red);color:#fff;padding:14px 16px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;
     position:sticky;top:0;z-index:20;}
   header.top h1{font-size:17px;margin:0;font-weight:700;}
   header.top .sub{font-size:11px;opacity:.85;}
@@ -89,185 +89,173 @@
 </head>
 <body>
 
-<header class="top">
-  <div>
-    <h1>Qantas PaySlip Verifier</h1>
-    <div class="sub" id="headerSub">Level 5 · Airport Customer Experience</div>
+<header data-hf-id="hf-a7gx" class="top">
+  <div data-hf-id="hf-yeow">
+    <h1 data-hf-id="hf-h2w4">Qantas PaySlip Verifier</h1>
+    <div data-hf-id="hf-s7x2" class="sub" id="headerSub">Level 5 · Airport Customer Experience</div>
   </div>
-  <span class="status-pill pill-idle" id="statusPill">Off shift</span>
+  <span data-hf-id="hf-hv65" class="status-pill pill-idle" id="statusPill">Off shift</span>
 </header>
 
-<main>
+<main data-hf-id="hf-1xgg">
 
   <!-- HOME TAB -->
-  <section id="tab-home">
-    <div class="card">
-      <h2>Today, <span id="todayLabel"></span></h2>
-      <div class="clockrow">
-        <button class="clockbtn btn-in" id="btnClockIn">🟢<br>Clock In<small id="clockInSub"></small></button>
-        <button class="clockbtn btn-out" id="btnClockOut" disabled>🔴<br>Clock Out<small id="clockOutSub"></small></button>
+  <section data-hf-id="hf-tepe" id="tab-home">
+    <div data-hf-id="hf-vn2y" class="card">
+      <h2 data-hf-id="hf-nsfg">Today, <span data-hf-id="hf-7fu9" id="todayLabel"></span></h2>
+      <div data-hf-id="hf-rxku" class="clockrow">
+        <button data-hf-id="hf-mpse" class="clockbtn btn-in" id="btnClockIn">🟢<br data-hf-id="hf-x5px">Clock In<small data-hf-id="hf-80re" id="clockInSub"></small></button>
+        <button data-hf-id="hf-ul3u" class="clockbtn btn-out" id="btnClockOut" disabled>🔴<br data-hf-id="hf-rsrt">Clock Out<small data-hf-id="hf-xd63" id="clockOutSub"></small></button>
       </div>
-      <div id="openShiftInfo" class="note hidden"></div>
+      <div data-hf-id="hf-k5gm" id="openShiftInfo" class="note hidden"></div>
     </div>
 
-    <div class="card" id="quickOptionsCard">
-      <h2>This shift's options</h2>
-      <div class="checkrow">
-        <input type="checkbox" id="qDayOff">
-        <label for="qDayOff">This was originally my DO (day off) and I got called in (assumption — treated as full O/TIME 200%, please verify)</label>
+    <div data-hf-id="hf-8xm7" class="card" id="quickOptionsCard">
+      <h2 data-hf-id="hf-xslj">This shift's options</h2>
+      <div data-hf-id="hf-pm6s" class="checkrow">
+        <input data-hf-id="hf-zil0" type="checkbox" id="qDayOff">
+        <label data-hf-id="hf-tx61" for="qDayOff">This was originally my DO (day off) and I got called in (paid as O/TIME 200%)</label>
       </div>
-      <div class="checkrow">
-        <input type="checkbox" id="qSchedChange">
-        <label for="qSchedChange">This shift was added/changed with less than 48 hours' notice</label>
+      <div data-hf-id="hf-v6wc" class="checkrow">
+        <input data-hf-id="hf-rm0u" type="checkbox" id="qSchedChange">
+        <label data-hf-id="hf-5mtg" for="qSchedChange">This shift was added/changed with less than 48 hours' notice</label>
       </div>
-      <div class="field hidden" id="qSchedPctWrap">
-        <label>Penalty rate applied</label>
-        <select id="qSchedPct">
-          <option value="150">150% (clause 41.9.1(d))</option>
-          <option value="200">200% (clause 41.9.1(d))</option>
+      <div data-hf-id="hf-nwg1" class="field hidden" id="qSchedPctWrap">
+        <label data-hf-id="hf-bsgd">Penalty rate applied</label>
+        <select data-hf-id="hf-a871" id="qSchedPct">
+          <option data-hf-id="hf-a7vm" value="150">150% (clause 41.9.1(d))</option>
+          <option data-hf-id="hf-od8e" value="200">200% (clause 41.9.1(d))</option>
         </select>
       </div>
-      <div class="checkrow">
-        <input type="checkbox" id="qPublicHoliday">
-        <label for="qPublicHoliday">Today is a public holiday</label>
+      <div data-hf-id="hf-tzz9" class="checkrow">
+        <input data-hf-id="hf-1umy" type="checkbox" id="qPublicHoliday">
+        <label data-hf-id="hf-5geh" for="qPublicHoliday">Today is a public holiday</label>
       </div>
     </div>
 
-    <div class="card">
-      <h2>Recent shifts</h2>
-      <div id="recentShifts"></div>
+    <div data-hf-id="hf-i08u" class="card">
+      <h2 data-hf-id="hf-sbqx">Recent shifts</h2>
+      <div data-hf-id="hf-1hpn" id="recentShifts"></div>
     </div>
   </section>
 
   <!-- LOG TAB -->
-  <section id="tab-log" class="hidden">
-    <div class="card">
-      <div class="flexbetween">
-        <h2 style="margin:0">Shift log</h2>
-        <button class="smallbtn" id="btnAddManual">+ Add manually</button>
+  <section data-hf-id="hf-7tqy" id="tab-log" class="hidden">
+    <div data-hf-id="hf-iejv" class="card">
+      <div data-hf-id="hf-uyer" class="flexbetween">
+        <h2 data-hf-id="hf-choc" style="margin:0">Shift log</h2>
+        <button data-hf-id="hf-tprs" class="smallbtn" id="btnAddManual">+ Add manually</button>
       </div>
-      <div id="allShifts" style="margin-top:10px;"></div>
+      <div data-hf-id="hf-j0ff" id="allShifts" style="margin-top:10px;"></div>
     </div>
   </section>
 
   <!-- VERIFY TAB -->
-  <section id="tab-verify" class="hidden">
-    <div class="card">
-      <h2>Payslip verification</h2>
-      <div class="helpbox">
-        💡 Qantas payslips run on a lagged pay cycle. Based on 6 real payslips, <b>BASIC</b> pay covers the most recent
-        2-week window ending on the payslip's period-ending date, while <b>15% / 17.5% / 22.5% / 50% / 100% / OT200% /
-        Transport / Tea</b> allowances and penalties cover a separate 2-week window that starts and ends exactly
-        <b>7 days earlier</b>. The date ranges below are pre-filled using this pattern — edit them if needed.
+  <section data-hf-id="hf-ankj" id="tab-verify" class="hidden">
+    <div data-hf-id="hf-isuw" class="card">
+      <h2 data-hf-id="hf-95bw">Payslip verification</h2>
+      <div data-hf-id="hf-h67g" class="helpbox">
+        💡 The current Qantas pay cycle uses one 2-week window for <b>BASIC, shift penalties, overtime and allowances</b>.
+        The range below is pre-filled from the payslip's period-ending date. Edit it only if your payslip shows different dates.
       </div>
-      <div class="field">
-        <label>Payslip period ending</label>
-        <input type="date" id="vPeriodEnd">
+      <div data-hf-id="hf-0ztw" class="field">
+        <label data-hf-id="hf-057b">Payslip period ending</label>
+        <input data-hf-id="hf-6n03" type="date" id="vPeriodEnd">
       </div>
-      <div class="row2">
-        <div class="field">
-          <label>BASIC window — start</label>
-          <input type="date" id="vBasicStart">
+      <div data-hf-id="hf-5t86" class="row2">
+        <div data-hf-id="hf-bxgc" class="field">
+          <label data-hf-id="hf-5vb7">Pay window — start</label>
+          <input data-hf-id="hf-lg4f" type="date" id="vPayStart">
         </div>
-        <div class="field">
-          <label>BASIC window — end</label>
-          <input type="date" id="vBasicEnd">
+        <div data-hf-id="hf-aqj9" class="field">
+          <label data-hf-id="hf-yp4m">Pay window — end</label>
+          <input data-hf-id="hf-84w4" type="date" id="vPayEnd">
         </div>
       </div>
-      <div class="row2">
-        <div class="field">
-          <label>Penalties/allowances window — start</label>
-          <input type="date" id="vPenStart">
-        </div>
-        <div class="field">
-          <label>Penalties/allowances window — end</label>
-          <input type="date" id="vPenEnd">
-        </div>
-      </div>
-      <button class="btn btn-secondary btn-block" id="btnCalcApp">① Calculate from my logged shifts</button>
+      <button data-hf-id="hf-spp5" class="btn btn-secondary btn-block" id="btnCalcApp">① Calculate from my logged shifts</button>
     </div>
 
-    <div class="card" id="payslipInputCard">
-      <h2>② Enter your actual payslip numbers</h2>
-      <div class="helpbox">
-        📷 <b>Scan instead of typing:</b> upload a photo or PDF of your real payslip and the fields below will be
+    <div data-hf-id="hf-hn6u" class="card" id="payslipInputCard">
+      <h2 data-hf-id="hf-f5f1">② Enter your actual payslip numbers</h2>
+      <div data-hf-id="hf-hmrv" class="helpbox">
+        📷 <b data-hf-id="hf-4r3o">Scan instead of typing:</b> upload a photo or PDF of your real payslip and the fields below will be
         auto-filled. This runs entirely on your phone (no upload to any server) but needs internet the first time,
-        to download the scanning engine. OCR can misread numbers — <b>always check the filled-in fields against your
+        to download the scanning engine. OCR can misread numbers — <b data-hf-id="hf-2spq">always check the filled-in fields against your
         actual payslip</b> before comparing.
       </div>
-      <div class="field">
-        <label>Upload payslip (PDF or photo)</label>
-        <input type="file" id="fPayslipScan" accept="application/pdf,image/*">
+      <div data-hf-id="hf-diog" class="field">
+        <label data-hf-id="hf-wtaq">Upload payslip (PDF or photo)</label>
+        <input data-hf-id="hf-uk3g" type="file" id="fPayslipScan" accept="application/pdf,image/*">
       </div>
-      <div id="scanStatus" class="note"></div>
-      <p class="note">Or enter the Hrs/Units shown on your real payslip for each line item below. Dollar amounts are calculated automatically.</p>
-      <div id="payslipFields"></div>
-      <h3>Other items (SPEC-PENLTY, NIL 48, leave, etc. — not auto-verified)</h3>
-      <div id="otherLines"></div>
-      <button class="smallbtn" id="btnAddOtherLine">+ Add other item</button>
+      <div data-hf-id="hf-nv6f" id="scanStatus" class="note"></div>
+      <p data-hf-id="hf-quif" class="note">Or enter the Hrs/Units and Amount shown on your real payslip for each line item below. If a code appears more than once, add the rows together. Without an amount, the app estimates it from the hours.</p>
+      <div data-hf-id="hf-ptcw" id="payslipFields"></div>
+      <h3 data-hf-id="hf-7d9g">Other items (SPEC-PENLTY, meal allowance, earlier periods, etc. — not auto-verified)</h3>
+      <div data-hf-id="hf-kggy" id="otherLines"></div>
+      <button data-hf-id="hf-rfd0" class="smallbtn" id="btnAddOtherLine">+ Add other item</button>
     </div>
 
-    <div class="card">
-      <div class="flexbetween">
-        <h2 style="margin:0">③ Comparison</h2>
-        <button class="btn btn-primary" id="btnCompare">Compare</button>
+    <div data-hf-id="hf-byql" class="card">
+      <div data-hf-id="hf-0xeb" class="flexbetween">
+        <h2 data-hf-id="hf-9nmh" style="margin:0">③ Comparison</h2>
+        <button data-hf-id="hf-t8ic" class="btn btn-primary" id="btnCompare">Compare</button>
       </div>
-      <div id="compareResult"></div>
+      <div data-hf-id="hf-9mdh" id="compareResult"></div>
     </div>
   </section>
 
   <!-- SETTINGS TAB -->
-  <section id="tab-settings" class="hidden">
-    <div class="card">
-      <h2>My profile</h2>
-      <div class="field">
-        <label>Level</label>
-        <input type="text" id="pLevel" value="Level 5">
+  <section data-hf-id="hf-b04j" id="tab-settings" class="hidden">
+    <div data-hf-id="hf-cd1m" class="card">
+      <h2 data-hf-id="hf-p3h4">My profile</h2>
+      <div data-hf-id="hf-cbrd" class="field">
+        <label data-hf-id="hf-6h7p">Level</label>
+        <input data-hf-id="hf-gjuz" type="text" id="pLevel" value="Level 5">
       </div>
-      <div class="field">
-        <label>Department / base</label>
-        <input type="text" id="pDept" value="Airport Customer Experience">
+      <div data-hf-id="hf-cq2e" class="field">
+        <label data-hf-id="hf-mplb">Department / base</label>
+        <input data-hf-id="hf-893e" type="text" id="pDept" value="Airport Customer Experience">
       </div>
-      <div class="checkrow">
-        <input type="checkbox" id="pMascot" checked>
-        <label for="pMascot">Based at Sydney Mascot airport (eligible for 17.5% rate)</label>
+      <div data-hf-id="hf-ueaa" class="checkrow">
+        <input data-hf-id="hf-c0dh" type="checkbox" id="pMascot" checked>
+        <label data-hf-id="hf-92lc" for="pMascot">Based at Sydney Mascot airport (eligible for 17.5% rate)</label>
       </div>
-      <div class="field">
-        <label>Standard daily hours (excess counts as O/TIME 200%)</label>
-        <input type="number" step="0.05" id="pStdHours" value="7.6">
+      <div data-hf-id="hf-8cp3" class="field">
+        <label data-hf-id="hf-ro20">Standard daily hours (excess counts as O/TIME 200%)</label>
+        <input data-hf-id="hf-rbul" type="number" step="0.05" id="pStdHours" value="7.6">
       </div>
     </div>
 
-    <div class="card">
-      <div class="flexbetween">
-        <h2 style="margin:0">Pay rate history</h2>
-        <button class="smallbtn" id="btnAddRate">+ Add</button>
+    <div data-hf-id="hf-crcn" class="card">
+      <div data-hf-id="hf-0j3a" class="flexbetween">
+        <h2 data-hf-id="hf-8nz6" style="margin:0">Pay rate history</h2>
+        <button data-hf-id="hf-lykf" class="smallbtn" id="btnAddRate">+ Add</button>
       </div>
-      <p class="note">Add a new entry whenever your EBA rate rises. The most recent entry that applies to a shift's date is used automatically.</p>
-      <div id="rateHistList"></div>
+      <p data-hf-id="hf-r7ss" class="note">Add a new entry whenever your EBA rate rises. The most recent entry that applies to a shift's date is used automatically.</p>
+      <div data-hf-id="hf-5puz" id="rateHistList"></div>
     </div>
 
-    <div class="card">
-      <h2>Allowance rates (based on latest history entry)</h2>
-      <div class="note" id="allowanceRatesNote"></div>
+    <div data-hf-id="hf-d5no" class="card">
+      <h2 data-hf-id="hf-otti">Allowance rates (based on latest history entry)</h2>
+      <div data-hf-id="hf-9op1" class="note" id="allowanceRatesNote"></div>
     </div>
 
-    <div class="card">
-      <h2>Backup your data</h2>
-      <p class="note">This app stores all data locally in your phone's browser only (no server). Clearing browser data will erase your records, so export a backup regularly.</p>
-      <div class="row2">
-        <button class="btn btn-secondary btn-block" id="btnExport">Export (JSON)</button>
-        <button class="btn btn-secondary btn-block" id="btnImport">Import</button>
+    <div data-hf-id="hf-kse1" class="card">
+      <h2 data-hf-id="hf-1wrw">Backup your data</h2>
+      <p data-hf-id="hf-dlls" class="note">This app stores all data locally in your phone's browser only (no server). Clearing browser data will erase your records, so export a backup regularly.</p>
+      <div data-hf-id="hf-vls7" class="row2">
+        <button data-hf-id="hf-qxdp" class="btn btn-secondary btn-block" id="btnExport">Export (JSON)</button>
+        <button data-hf-id="hf-1ihe" class="btn btn-secondary btn-block" id="btnImport">Import</button>
       </div>
-      <input type="file" id="fileImport" accept="application/json" class="hidden">
+      <input data-hf-id="hf-3gw9" type="file" id="fileImport" accept="application/json" class="hidden">
     </div>
 
-    <div class="card">
-      <h2>Rules &amp; assumptions</h2>
-      <p class="note">
-      This app's calculations are an <b>estimate</b> based on the EBA clause summary you provided (41.7, 41.8.1, 41.9.1(d), 44.2.1).
+    <div data-hf-id="hf-l6p2" class="card">
+      <h2 data-hf-id="hf-k43w">Rules &amp; assumptions</h2>
+      <p data-hf-id="hf-jd84" class="note">
+      This app's calculations are an <b data-hf-id="hf-rdcn">estimate</b> based on ASU EA 13 (clauses 26.2, 41.7, 41.8.1, 41.9.1(d), 44.2, 44.7, 53.5.4).
       They may not match your real payslip exactly. In particular, the following items have uncertain trigger conditions and are
-      deliberately excluded from auto-calculation — enter them under "Other items" instead: SPEC-PENLTY, 50%/100% NIL 48, A/LVE PREM,
+      deliberately excluded from auto-calculation — enter them under "Other items" instead: SPEC-PENLTY, MEAL ALLOW, A/LVE PREM,
       and various leave/TOIL codes. Always treat your real payslip and People Services (1300 303 411) as the source of truth.
       </p>
     </div>
@@ -275,15 +263,17 @@
 
 </main>
 
-<nav class="tabbar">
-  <button class="tabbtn active" data-tab="home"><span class="ic">🏠</span>Home</button>
-  <button class="tabbtn" data-tab="log"><span class="ic">📋</span>Log</button>
-  <button class="tabbtn" data-tab="verify"><span class="ic">🧾</span>Verify</button>
-  <button class="tabbtn" data-tab="settings"><span class="ic">⚙️</span>Settings</button>
+<nav data-hf-id="hf-emzu" class="tabbar">
+  <button data-hf-id="hf-84nb" class="tabbtn active" data-tab="home"><span data-hf-id="hf-mvv1" class="ic">🏠</span>Home</button>
+  <button data-hf-id="hf-5wo7" class="tabbtn" data-tab="log"><span data-hf-id="hf-o3qd" class="ic">📋</span>Log</button>
+  <button data-hf-id="hf-joet" class="tabbtn" data-tab="verify"><span data-hf-id="hf-rh6p" class="ic">🧾</span>Verify</button>
+  <button data-hf-id="hf-ij3l" class="tabbtn" data-tab="settings"><span data-hf-id="hf-409p" class="ic">⚙️</span>Settings</button>
 </nav>
 
-<div class="toast" id="toast"></div>
+<div data-hf-id="hf-mqnc" class="toast" id="toast"></div>
 
+<script src="pay-cycle.js"></script>
+<script src="pay-rules.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

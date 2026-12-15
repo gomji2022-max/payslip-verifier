@@ -15,7 +15,8 @@ function defaultProfile(){
       standardDailyHours: 7.6,
       rateHistory: [
          { from: '2025-01-01', base: 35.1301, transport: 11.93, tea: 18.36 },
-         { from: '2026-07-01', base: 36.1837, transport: 12.32, tea: 19.08 }
+         { from: '2026-07-01', base: 36.1837, transport: 12.32, tea: 19.08 },
+         { from: '2026-11-18', base: 36.9256, transport: 12.32, tea: 19.08 }
          ]
    };
 }
@@ -48,6 +49,10 @@ function saveOpenShift(o){
 }
 
 let profile = loadProfile();
+if(!profile.rateHistory.some(r => r.from === '2026-11-18')){
+   profile.rateHistory.push({ from: '2026-11-18', base: 36.9256, transport: 12.32, tea: 19.08 });
+   saveProfile(profile);
+}
 let shifts = loadShifts();
 let payslips = loadPayslips();
 
@@ -79,18 +84,29 @@ function getRateForDate(dateStr){
 
 
 /* ---------------- Calculation engine ----------------
-Rules implemented (per the user's plan, EBA clauses 41.7 / 41.8.1 / 41.9.1(d) / 44.2.1):
+Rules implemented (ASU EA 13, clauses 26.2 / 41.7 / 41.8.1 / 41.9.1(d) / 44.2 / 44.7 / 53.5.4):
 - Weekday time-of-day loading, whole-shift basis, priority 22.5% > 17.5% > 15% > 0%
 - Saturday: whole shift at 50% topup
 - Sunday / Public Holiday: whole shift at 100% topup
+- Christmas Day / Good Friday: 150% topup, overtime at 250%
 - Hours beyond standardDailyHours -> O/TIME 200% (full 2x rate line, not also counted as BASIC)
-- "DO worked" flag -> entire shift treated as O/TIME 200% (ASSUMPTION, needs verification)
-- "48h notice change" flag -> overrides tier with a flat 150% or 200% for the whole shift
-- Transport allowance: clock-out >=19:00, or clock-in <07:00, or (overnight) clock-out <07:00
-- Tea allowance: OT hours >= 1
+- "DO worked" flag -> entire shift is O/TIME 200% (confirmed on real payslips)
+- "48h notice change" flag -> own "NIL 48" line, replaces the time-of-day loading
+  (50% confirmed on three real payslips; 100% line name is not confirmed yet)
+- Transport allowance: ordinary shift starting or finishing after 19:00 and before 07:00
+- Tea allowance: more than 1 OT hour
 */
 function decomposeShift(shift){
    const rate = getRateForDate(shift.date);
+   const leaveHours = QPVPayRules.paidLeaveHours(shift);
+   if(leaveHours > 0){
+      const basicPay = leaveHours * rate.base;
+      return {
+         id: shift.id, date: shift.date, totalHours:leaveHours, normalHours:leaveHours, otHours:0,
+         tier:'0', reason:shift.leaveType || 'Paid leave', basicPay, topupPay:0, otPay:0,
+         transportCount:0, teaCount:0, transportPay:0, teaPay:0, totalPay:basicPay, rate
+      };
+   }
    const inMin = timeToMinutes(shift.clockIn);
    let outMin = timeToMinutes(shift.clockOut);
    let overnight = false;
@@ -99,19 +115,23 @@ function decomposeShift(shift){
    const totalHours = Math.max(0, (outMin - inMin - breakMin) / 60);
    const std = profile.standardDailyHours;
 
+const specialDay = QPVPayRules.isChristmasOrGoodFriday(shift.date);
+const otMultiplier = specialDay ? 2.5 : 2;
 let normalHours = 0, otHours = 0, tier = '0', reason = '';
 
 if(shift.dayOffWorked){
    otHours = totalHours;
    normalHours = 0;
    tier = 'do-ot';
-   reason = 'DO worked (assumption: full O/TIME 200%)';
+   reason = `DO worked (O/TIME ${otMultiplier * 100}%)`;
 } else {
    normalHours = Math.min(totalHours, std);
    otHours = Math.max(0, totalHours - std);
 
-   if(shift.scheduleChange){
-      tier = shift.scheduleChangePct === 200 ? '100' : '50';
+   if(specialDay){
+      tier = '150'; reason = 'Christmas Day / Good Friday';
+   } else if(shift.scheduleChange){
+      tier = shift.scheduleChangePct === 200 ? 'nil100' : 'nil50';
       reason = `<48h notice change (${shift.scheduleChangePct}%)`;
    } else if(shift.publicHoliday || dow(shift.date) === 0){
       tier = '100';
@@ -120,37 +140,30 @@ if(shift.dayOffWorked){
       tier = '50';
       reason = 'Saturday';
    } else {
-      const inTod = inMin % 1440;
-      const outTod = outMin % 1440;
-      const nightEnd = overnight && outTod < 8*60;
-      if((inTod >= 0 && inTod < 4*60) || nightEnd){
-         tier = '22.5'; reason = '22.5% night';
-      } else if(inTod >= 4*60 && inTod < 6*60){
-         tier = '17.5'; reason = '17.5% early morning';
-      } else if((inTod >= 6*60 && inTod < 7*60) || (outTod >= 18*60 && outTod < 24*60)){
-         tier = '15'; reason = '15% morning/afternoon';
-      } else {
-         tier = '0'; reason = 'Weekday day shift';
-      }
+      tier = QPVPayRules.timeOfDayTier({
+         clockInMinutes:inMin % 1440, clockOutMinutes:outMin % 1440, overnight, mascot:profile.mascot
+      });
+      reason = { '22.5':'22.5% night', '17.5':'17.5% early morning', '15':'15% morning/afternoon', '0':'Weekday day shift' }[tier];
    }
 }
 
-const tierPct = { '0':0, '15':0.15, '17.5':0.175, '22.5':0.225, '50':0.5, '100':1.0 };
+const tierPct = { '0':0, '15':0.15, '17.5':0.175, '22.5':0.225, '50':0.5, '100':1.0, '150':1.5, 'nil50':0.5, 'nil100':1.0 };
    const basicPay = normalHours * rate.base;
    const topupPay = tier === 'do-ot' ? 0 : normalHours * (tierPct[tier]||0) * rate.base;
-   const otPay = otHours * rate.base * 2;
+   const otPay = otHours * rate.base * otMultiplier;
 
 const inTod = inMin % 1440, outTod = outMin % 1440;
-   let transportCount = 0;
-   if(outTod >= 19*60 || inTod < 7*60 || (overnight && outTod < 7*60)) transportCount = 1;
-   let teaCount = otHours >= 1 ? 1 : 0;
+   const transportCount = QPVPayRules.transportAllowanceCount({
+      dayOffWorked:shift.dayOffWorked, clockInMinutes:inTod, clockOutMinutes:outTod, overnight
+   });
+   let teaCount = Math.round(otHours * 60) > 60 ? 1 : 0;
    const transportPay = transportCount * rate.transport;
    const teaPay = teaCount * rate.tea;
 
 const totalPay = basicPay + topupPay + otPay + transportPay + teaPay;
 
 return {
-   id: shift.id, date: shift.date, totalHours, normalHours, otHours, tier, reason,
+   id: shift.id, date: shift.date, totalHours, normalHours, otHours, otMultiplier, tier, reason,
    basicPay, topupPay, otPay, transportCount, teaCount, transportPay, teaPay, totalPay,
    rate
 };
@@ -167,16 +180,18 @@ function aggregateBasic(fromDate, toDate){
 }
 
 function aggregatePenalty(fromDate, toDate){
-   const tiers = {'15':{hours:0,pay:0}, '17.5':{hours:0,pay:0}, '22.5':{hours:0,pay:0}, '50':{hours:0,pay:0}, '100':{hours:0,pay:0}};
-   let otHours=0, otPay=0, transportCount=0, transportPay=0, teaCount=0, teaPay=0;
+   const tiers = {};
+   ['15','17.5','22.5','50','100','150','nil50','nil100'].forEach(t=>{ tiers[t] = {hours:0,pay:0}; });
+   let otHours=0, otPay=0, ot250Hours=0, ot250Pay=0, transportCount=0, transportPay=0, teaCount=0, teaPay=0;
    shifts.filter(s => s.date >= fromDate && s.date <= toDate).forEach(s=>{
       const d = decomposeShift(s);
       if(tiers[d.tier]){ tiers[d.tier].hours += d.normalHours; tiers[d.tier].pay += d.topupPay; }
-      otHours += d.otHours; otPay += d.otPay;
+      if(d.otMultiplier === 2.5){ ot250Hours += d.otHours; ot250Pay += d.otPay; }
+      else { otHours += d.otHours; otPay += d.otPay; }
       transportCount += d.transportCount; transportPay += d.transportPay;
       teaCount += d.teaCount; teaPay += d.teaPay;
    });
-   return { tiers, otHours, otPay, transportCount, transportPay, teaCount, teaPay };
+   return { tiers, otHours, otPay, ot250Hours, ot250Pay, transportCount, transportPay, teaCount, teaPay };
 }
 
 
@@ -260,7 +275,8 @@ document.getElementById('qSchedChange').addEventListener('change', (e)=>{
 
 function tagsForShift(s){
    const tags = [];
-   if(s.dayOffWorked) tags.push(['DO worked (assumption)','warn']);
+   if(s.entryType === 'paid-leave') tags.push([s.leaveType || 'Paid leave','']);
+   if(s.dayOffWorked) tags.push(['DO worked','warn']);
    if(s.scheduleChange) tags.push([`<48h notice ${s.scheduleChangePct}%`,'warn']);
    if(s.publicHoliday) tags.push(['Public holiday','ot']);
    if(s.manual) tags.push(['Manual entry','']);
@@ -269,14 +285,15 @@ function tagsForShift(s){
 
 function renderRecentShifts(){
    const wrap = document.getElementById('recentShifts');
-   const recent = [...shifts].sort((a,b)=> b.date.localeCompare(a.date) || b.clockIn.localeCompare(a.clockIn)).slice(0,5);
+   const recent = [...shifts].sort((a,b)=> b.date.localeCompare(a.date) || (b.clockIn||'').localeCompare(a.clockIn||'')).slice(0,5);
    if(recent.length===0){ wrap.innerHTML = '<div class="empty">No shifts logged yet. Tap Clock In to get started.</div>'; return; }
    wrap.innerHTML = recent.map(s=>{
       const d = decomposeShift(s);
       const tags = tagsForShift(s).map(([t,c])=>`<span class="tag ${c}">${t}</span>`).join('');
       const otTag = d.otHours>0 ? `<span class="tag ot">OT ${fmtHrs(d.otHours)}h</span>` : '';
+      const timeLabel = s.entryType === 'paid-leave' ? `${fmtHrs(d.totalHours)}h paid leave` : `${s.clockIn}–${s.clockOut}`;
       return `<div class="shift-item">
-      <div class="top"><span class="date">${s.date}</span><span class="time">${s.clockIn}–${s.clockOut}</span></div>
+      <div class="top"><span class="date">${s.date}</span><span class="time">${timeLabel}</span></div>
       <div class="time">${fmtHrs(d.totalHours)}h · ${d.reason} · est. ${fmtMoney(d.totalPay)}</div>
       <div class="tags">${tags}${otTag}</div>
       </div>`;
@@ -299,7 +316,7 @@ function renderLog(){
       <button class="btn-ghost danger-text" data-del="${s.id}">Delete</button>
       </span>
       </div>
-      <div class="time">${s.clockIn}–${s.clockOut} · ${fmtHrs(d.totalHours)}h · ${d.reason}</div>
+      <div class="time">${s.entryType === 'paid-leave' ? `${fmtHrs(d.totalHours)}h` : `${s.clockIn}–${s.clockOut} · ${fmtHrs(d.totalHours)}h`} · ${d.reason}</div>
       <div class="time">Est. pay ${fmtMoney(d.totalPay)} (base ${fmtMoney(d.basicPay)} + loading ${fmtMoney(d.topupPay)} + OT ${fmtMoney(d.otPay)} + allowances ${fmtMoney(d.transportPay+d.teaPay)})</div>
       <div class="tags">${tags}${otTag}</div>
       </div>`;
@@ -316,25 +333,32 @@ document.getElementById('btnAddManual').addEventListener('click', ()=> openShift
 
 function openShiftForm(id){
    const existing = id ? shifts.find(s=>s.id===id) : null;
-   const s = existing || { id: uid(), date: todayStr(), clockIn:'06:45', clockOut:'14:15', breakMin:0,
+   const s = existing || { id: uid(), entryType:'shift', date: todayStr(), clockIn:'06:45', clockOut:'14:15', breakMin:0,
                           dayOffWorked:false, scheduleChange:false, scheduleChangePct:150, publicHoliday:false, note:'', manual:true };
    const wrap = document.getElementById('allShifts');
    const formHtml = `
    <div class="card" id="shiftFormCard" style="border:2px solid var(--red);">
    <h2>${existing ? 'Edit shift' : 'Add shift manually'}</h2>
+   <div class="field"><label>Entry type</label><select id="fEntryType"><option value="shift" ${s.entryType!=='paid-leave'?'selected':''}>Worked shift</option><option value="paid-leave" ${s.entryType==='paid-leave'?'selected':''}>Carer Paid Leave</option></select></div>
    <div class="field"><label>Date</label><input type="date" id="fDate" value="${s.date}"></div>
+   <div id="fShiftFields" style="${s.entryType==='paid-leave'?'display:none;':''}">
    <div class="row2">
    <div class="field"><label>Clock in</label><input type="time" id="fIn" value="${s.clockIn}"></div>
    <div class="field"><label>Clock out</label><input type="time" id="fOut" value="${s.clockOut}"></div>
    </div>
    <div class="field"><label>Unpaid break (min)</label><input type="number" id="fBreak" value="${s.breakMin||0}"></div>
-   <div class="checkrow"><input type="checkbox" id="fDayOff" ${s.dayOffWorked?'checked':''}><label for="fDayOff">DO (day off) worked (assumption)</label></div>
+   <div class="checkrow"><input type="checkbox" id="fDayOff" ${s.dayOffWorked?'checked':''}><label for="fDayOff">DO (day off) worked</label></div>
    <div class="checkrow"><input type="checkbox" id="fSched" ${s.scheduleChange?'checked':''}><label for="fSched">&lt;48h notice change</label></div>
    <div class="field" id="fSchedPctWrap" style="${s.scheduleChange?'':'display:none;'}">
    <label>Penalty</label>
    <select id="fSchedPct"><option value="150" ${s.scheduleChangePct==150?'selected':''}>150%</option><option value="200" ${s.scheduleChangePct==200?'selected':''}>200%</option></select>
    </div>
    <div class="checkrow"><input type="checkbox" id="fPH" ${s.publicHoliday?'checked':''}><label for="fPH">Public holiday</label></div>
+   </div>
+   <div id="fLeaveFields" style="${s.entryType==='paid-leave'?'':'display:none;'}">
+   <div class="field"><label>Paid leave hours</label><input type="number" min="0" step="0.01" id="fLeaveHours" value="${s.leaveHours||profile.standardDailyHours}"></div>
+   <p class="note">Paid leave is included in BASIC only. It does not generate shift loading, overtime or allowances.</p>
+   </div>
    <div class="row2">
    <button class="btn btn-primary btn-block" id="fSave">Save</button>
    <button class="btn btn-secondary btn-block" id="fCancel">Cancel</button>
@@ -342,13 +366,22 @@ function openShiftForm(id){
    </div>`;
    document.getElementById('shiftFormCard')?.remove();
    wrap.insertAdjacentHTML('beforebegin', formHtml);
+   document.getElementById('fEntryType').addEventListener('change', e=>{
+      const isLeave = e.target.value === 'paid-leave';
+      document.getElementById('fShiftFields').style.display = isLeave ? 'none' : '';
+      document.getElementById('fLeaveFields').style.display = isLeave ? '' : 'none';
+   });
    document.getElementById('fSched').addEventListener('change', e=>{
       document.getElementById('fSchedPctWrap').style.display = e.target.checked ? '' : 'none';
    });
    document.getElementById('fCancel').addEventListener('click', ()=> document.getElementById('shiftFormCard').remove());
    document.getElementById('fSave').addEventListener('click', ()=>{
+      const entryType = document.getElementById('fEntryType').value;
+      const leaveHours = Math.max(0, parseFloat(document.getElementById('fLeaveHours').value||'0'));
+      if(entryType === 'paid-leave' && leaveHours <= 0){ toast('Enter paid leave hours'); return; }
       const newShift = {
          id: s.id,
+         entryType,
          date: document.getElementById('fDate').value,
          clockIn: document.getElementById('fIn').value,
          clockOut: document.getElementById('fOut').value,
@@ -357,6 +390,8 @@ function openShiftForm(id){
          scheduleChange: document.getElementById('fSched').checked,
          scheduleChangePct: parseInt(document.getElementById('fSchedPct').value,10),
          publicHoliday: document.getElementById('fPH').checked,
+         leaveType: entryType === 'paid-leave' ? 'Carer Paid Leave' : '',
+         leaveHours: entryType === 'paid-leave' ? leaveHours : 0,
          note: '', manual: true
       };
       if(existing){ shifts = shifts.map(x=> x.id===s.id ? newShift : x); }
@@ -465,13 +500,17 @@ document.getElementById('fileImport').addEventListener('change', (e)=>{
 
 
 const PAYSLIP_FIELD_DEFS = [
-   { key:'basic', label:'BASIC', unit:'hours', pctForRate:0, useBasicRate:true },
+   { key:'basic', label:'BASIC', unit:'hours', pctForRate:1.0 },
    { key:'p15', label:'15% SHIFT', unit:'hours', pctForRate:0.15 },
    { key:'p175', label:'17.5% SHIFT', unit:'hours', pctForRate:0.175 },
    { key:'p225', label:'22.5% SHIFT', unit:'hours', pctForRate:0.225 },
    { key:'p50', label:'50% SHIFT (Saturday)', unit:'hours', pctForRate:0.5 },
    { key:'p100', label:'100% SHIFT (Sunday/PH)', unit:'hours', pctForRate:1.0 },
-   { key:'ot200', label:'O/TIME 200%', unit:'hours', pctForRate:2.0, fullRate:true },
+   { key:'p150', label:'150% SHIFT (Christmas/Good Friday)', unit:'hours', pctForRate:1.5 },
+   { key:'nil50', label:'50% NIL 48', unit:'hours', pctForRate:0.5 },
+   { key:'nil100', label:'100% NIL 48', unit:'hours', pctForRate:1.0 },
+   { key:'ot200', label:'O/TIME 200%', unit:'hours', pctForRate:2.0 },
+   { key:'ot250', label:'O/TIME 250% (Christmas/Good Friday)', unit:'hours', pctForRate:2.5 },
    { key:'transport', label:'TRANSPORT', unit:'count', isAllowance:'transport' },
    { key:'tea', label:'TEA', unit:'count', isAllowance:'tea' }
    ];
@@ -485,22 +524,25 @@ function renderVerifySetup(){
    document.getElementById('compareResult').innerHTML = '';
 }
 document.getElementById('vPeriodEnd').addEventListener('change', syncVerifyRanges);
+['vPayStart','vPayEnd'].forEach(id=> document.getElementById(id).addEventListener('change', ()=>{ window.__lastAppCalc = null; }));
 function syncVerifyRanges(){
+   window.__lastAppCalc = null;
    const end = document.getElementById('vPeriodEnd').value;
    if(!end) return;
-   document.getElementById('vBasicEnd').value = end;
-   document.getElementById('vBasicStart').value = addDays(end, -13);
-   document.getElementById('vPenEnd').value = addDays(end, -7);
-   document.getElementById('vPenStart').value = addDays(end, -20);
+   const range = QPVPayCycle.rangeForPeriodEnd(end);
+   document.getElementById('vPayStart').value = range.start;
+   document.getElementById('vPayEnd').value = range.end;
 }
 
 let otherLineCount = 0;
 function renderPayslipFields(){
    const wrap = document.getElementById('payslipFields');
    wrap.innerHTML = PAYSLIP_FIELD_DEFS.map(f=>`
-   <div class="field">
-   <label>${f.label} (${f.unit})</label>
-   <input type="number" step="0.01" id="ps_${f.key}" placeholder="0">
+   <div class="row2" style="align-items:end">
+   <div class="field"><label>${f.label} (${f.unit})</label>
+   <input type="number" step="0.01" id="ps_${f.key}" placeholder="0"></div>
+   <div class="field"><label>Amount ($)</label>
+   <input type="number" step="0.01" id="psa_${f.key}" placeholder="optional"></div>
    </div>`).join('');
    document.getElementById('otherLines').innerHTML = '';
    otherLineCount = 0;
@@ -523,12 +565,57 @@ function loadScriptOnce(src){
       document.head.appendChild(s);
    });
 }
-async function ensureOcrLibs(){
-   await loadScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js');
+async function ensurePdfLib(){
    await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
-   if(window.pdfjsLib){
-      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+const ensureOcrLib = ()=> loadScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js');
+
+/* The payslip has two columns. Earnings are always in the right-hand one, and reading
+   across both columns mixes unrelated numbers, so only the right half is used. */
+async function pdfRightColumnText(file){
+   const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+   let text = '';
+   for(let n = 1; n <= pdf.numPages; n++){
+      const page = await pdf.getPage(n);
+      const half = page.getViewport({ scale: 1 }).width / 2;
+      const items = (await page.getTextContent()).items
+         .filter(i => i.str.trim() && i.transform[4] >= half)
+         .map(i => ({ x: i.transform[4], y: i.transform[5], str: i.str.trim() }))
+         .sort((a,b)=> b.y - a.y);
+      const rows = [];
+      items.forEach(i=>{
+         const row = rows[rows.length - 1];
+         if(row && Math.abs(row.y - i.y) < 3) row.items.push(i);
+         else rows.push({ y: i.y, items: [i] });
+      });
+      text += rows.map(r => r.items.sort((a,b)=> a.x - b.x).map(i => i.str).join(' ')).join('\n') + '\n';
    }
+   return text;
+}
+function rightHalf(canvas){
+   const x = Math.floor(canvas.width / 2), w = canvas.width - x;
+   const scale = Math.max(1, 1600 / w);
+   const out = document.createElement('canvas');
+   out.width = w * scale; out.height = canvas.height * scale;
+   out.getContext('2d').drawImage(canvas, x, 0, w, canvas.height, 0, 0, out.width, out.height);
+   return out;
+}
+const hasPayslipLines = parsed => Object.keys(parsed.result).length > 0;
+async function readPayslip(file, setStatus){
+   if(file.type === 'application/pdf'){
+      setStatus('Reading the PDF...');
+      await ensurePdfLib();
+      const parsed = parsePayslipText(await pdfRightColumnText(file));
+      if(hasPayslipLines(parsed)) return parsed;
+   }
+   setStatus('Loading scanning engine (first time only)...');
+   await ensureOcrLib();
+   const canvas = await fileToCanvas(file);
+   setStatus('Scanning text — this can take 15–40 seconds...');
+   const scan = async c => parsePayslipText((await Tesseract.recognize(c, 'eng')).data.text);
+   const parsed = await scan(rightHalf(canvas));
+   return hasPayslipLines(parsed) ? parsed : scan(canvas);
 }
 async function fileToCanvas(file){
    if(file.type === 'application/pdf'){
@@ -561,68 +648,74 @@ async function fileToCanvas(file){
    return canvas;
 }
 
-const OCR_CODE_MAP = [
-   { key:'basic', patterns:[/\bBASIC\b/i] },
-   { key:'p225', patterns:[/22\.?5\s*%\s*SHIFT/i] },
-   { key:'p175', patterns:[/17\.?5\s*%\s*SHIFT/i] },
-   { key:'p15',  patterns:[/\b15\s*%\s*SHIFT/i] },
-   { key:'p100', patterns:[/100\s*%\s*SHIFT/i] },
-   { key:'p50',  patterns:[/\b50\s*%\s*SHIFT\b(?!.*NIL)/i] },
-   { key:'ot200',patterns:[/O\s?\/?\s?TIME\s*200\s*%?/i] },
-   { key:'transport', patterns:[/TRANSPORT/i] },
-   { key:'tea', patterns:[/\bTEA\b/i] }
-   ];
-const OCR_SKIP_LINE = /PAYSLIP|QANTAS|Earnings|Detailed Leave|Leave Type|Pay Summary|Total (Gross|Net)|Taxable Gross|Less (Tax|Deductions)|Banking|Institution|Branch|Tax Scale|Fund\s*\/|Account Name|Super|Date of Release|Customer Service|Airport|Code\s+Date|Periods Payments|Current Rate|Rate\s*&\s*PD|Untaxed Items|Messages|People Services/i;
+/* Patterns allow for common OCR misreads, e.g. "OITIME 200%" and "509 SHIFT" for "50% SHIFT". */
+const PAYSLIP_CODES = [
+   ['basic', /^BASIC/i], ['p175', /^17\.?5.?\s*SHIFT/i], ['p225', /^22\.?5.?\s*SHIFT/i], ['p150', /^150.?\s*SHIFT/i],
+   ['p15', /^15.?\s*SHIFT/i], ['p100', /^100.?\s*SHIFT/i], ['p50', /^50.?\s*SHIFT/i],
+   ['nil100', /^100.?\s*NIL/i], ['nil50', /^50.?\s*NIL/i],
+   ['ot200', /^[O0].{0,2}TIME\s*200/i], ['ot250', /^[O0].{0,2}TIME\s*250/i],
+   ['transport', /^TRANSPORT/i], ['tea', /^TEA\b/i]
+];
+const round2 = n => Math.round(n * 100) / 100;
+
+function parsePayslipRow(raw){
+   const line = raw.replace(/(\s\d+)(\d{2})\s*$/, '$1.$2'); // OCR dropped the decimal point in the amount
+   const dates = [...line.matchAll(/(\d\d)-(\d\d)-(\d\d)(?!\d)/g)].map(m => `20${m[3]}-${m[2]}-${m[1]}`);
+   const numbers = [...line.matchAll(/(?:^|\s)(-?(?:\d[\d,]*)?\.\d+)(?=\s*([YH])?)/g)]
+      .filter(m => !m[2]).map(m => m[1].replace(/,/g,''));
+   const money = numbers.filter(n => /\.\d\d$/.test(n)).map(Number);
+   const rateText = numbers.find(n => /\.\d{4}$/.test(n));
+   if(money.length === 0) return null;
+   const label = line.split(/\s+(?:\d\d-\d\d-\d\d|BACKPAY|-?[\d,]*\.\d)/)[0].trim().slice(0, 30);
+   if(!/[A-Za-z]/.test(label)) return null;
+   const amount = money[money.length - 1];
+   // Penalty rows show a 4-decimal rate, so amount / rate recovers hours that OCR misread.
+   const hours = rateText ? round2(amount / Number(rateText)) : (money.length > 1 ? money[money.length - 2] : 0);
+   const code = PAYSLIP_CODES.find(([, re]) => re.test(label));
+   return { key: code && code[0], label, dates, hours, amount, backpay: /BACKPAY/i.test(line) };
+}
 
 function parsePayslipText(text){
    const lines = text.split('\n').map(l=>l.trim()).filter(Boolean);
-   const numRe = /\d[\d,]*\.\d{1,4}|\.\d{1,4}/g;
-   const result = {};
-   const usedIdx = new Set();
-   lines.forEach((line, idx)=>{
-      const match = OCR_CODE_MAP.find(c => c.patterns.some(p => p.test(line)));
-      if(!match) return;
-      const nums = (line.match(numRe) || []).map(n => parseFloat(n.replace(/,/g,'')));
-      if(nums.length >= 2){
-         const hrs = nums[nums.length - 2];
-         result[match.key] = (result[match.key] || 0) + hrs;
-         usedIdx.add(idx);
+   const rows = [];
+   for(const line of lines){
+      if(rows.length && /SUPER.?COMP|Less Deductions|COF SUPER/i.test(line)) break; // end of Earnings
+      const row = parsePayslipRow(line);
+      if(row && (rows.length || row.key === 'basic')) rows.push(row); // Earnings start at the first BASIC row
+   }
+   const periodEnd = rows.filter(r => r.key === 'basic').flatMap(r => r.dates).sort().pop() || null;
+   const start = periodEnd && QPVPayCycle.rangeForPeriodEnd(periodEnd).start;
+   const result = {}, amounts = {}, otherLines = [];
+   rows.forEach(r=>{
+      const adjustment = r.backpay || (start && r.dates[0] && r.dates[0] < start);
+      if(!r.key || adjustment){
+         otherLines.push({ label: r.label + (adjustment ? ' (earlier period)' : ''), amount: r.amount });
+         return;
       }
+      result[r.key] = round2((result[r.key] || 0) + r.hours);
+      amounts[r.key] = round2((amounts[r.key] || 0) + r.amount);
    });
-   const otherLines = [];
-   lines.forEach((line, idx)=>{
-      if(usedIdx.has(idx)) return;
-      if(OCR_SKIP_LINE.test(line)) return;
-      if(!/^[A-Za-z0-9]/.test(line)) return;
-      const label = line.split(/\s{2,}/)[0].slice(0, 30);
-      if(!/[A-Za-z]/.test(label)) return;
-      const nums = (line.match(numRe) || []).map(n => parseFloat(n.replace(/,/g,'')));
-      if(nums.length === 0) return;
-      const amount = nums[nums.length - 1];
-      if(amount <= 0 || amount > 20000) return;
-      otherLines.push({ label, amount });
-   });
-   return { result, otherLines };
+   return { result, amounts, otherLines, periodEnd };
 }
 
 document.getElementById('fPayslipScan').addEventListener('change', async (e)=>{
    const file = e.target.files[0];
    if(!file) return;
    const statusEl = document.getElementById('scanStatus');
-   statusEl.textContent = 'Loading scanning engine (first time only)...';
    try{
-      await ensureOcrLibs();
-      statusEl.textContent = 'Reading the file...';
-      const canvas = await fileToCanvas(file);
-      statusEl.textContent = 'Scanning text — this can take 15–40 seconds...';
-      const { data: { text } } = await Tesseract.recognize(canvas, 'eng');
-      const parsed = parsePayslipText(text);
+      const parsed = await readPayslip(file, msg => { statusEl.textContent = msg; });
+      renderPayslipFields();
+      if(parsed.periodEnd){
+         document.getElementById('vPeriodEnd').value = parsed.periodEnd;
+         syncVerifyRanges();
+      }
       let filledCount = 0;
       Object.keys(parsed.result).forEach(k=>{
-         const el = document.getElementById('ps_' + k);
-         if(el){ el.value = Math.round(parsed.result[k] * 100) / 100; filledCount++; }
+         document.getElementById('ps_' + k).value = parsed.result[k];
+         document.getElementById('psa_' + k).value = parsed.amounts[k];
+         filledCount++;
       });
-      parsed.otherLines.slice(0, 10).forEach(o=>{
+      parsed.otherLines.forEach(o=>{
          document.getElementById('btnAddOtherLine').click();
          const rows = document.querySelectorAll('#otherLines .row2');
          const last = rows[rows.length - 1];
@@ -632,8 +725,8 @@ document.getElementById('fPayslipScan').addEventListener('change', async (e)=>{
       if(filledCount === 0 && parsed.otherLines.length === 0){
          statusEl.innerHTML = '⚠️ Could not confidently read any line items from this file. Please enter the numbers manually below.';
       } else {
-         statusEl.innerHTML = `✅ Filled in ${filledCount} line item(s) and ${Math.min(parsed.otherLines.length,10)} other item(s) from the scan. ` +
-            `<b>OCR makes mistakes — please check every number against your real payslip before comparing.</b>`;
+         statusEl.innerHTML = `✅ Filled in ${filledCount} line item(s) and ${parsed.otherLines.length} other item(s)${parsed.periodEnd ? ` for the period ending ${parsed.periodEnd}` : ''}. ` +
+            `<b>Please check every number against your real payslip before comparing.</b>`;
       }
       document.getElementById('payslipFields').scrollIntoView({ behavior:'smooth' });
    }catch(err){
@@ -642,94 +735,81 @@ document.getElementById('fPayslipScan').addEventListener('change', async (e)=>{
 });
 
 
+function calcApp(){
+   const payStart = document.getElementById('vPayStart').value;
+   const payEnd = document.getElementById('vPayEnd').value;
+   if(!payStart||!payEnd){ toast('Please fill in the pay date range'); return null; }
+   return { basicAgg: aggregateBasic(payStart, payEnd), penAgg: aggregatePenalty(payStart, payEnd) };
+}
+
 document.getElementById('btnCalcApp').addEventListener('click', ()=>{
-   const bStart = document.getElementById('vBasicStart').value;
-   const bEnd = document.getElementById('vBasicEnd').value;
-   const pStart = document.getElementById('vPenStart').value;
-   const pEnd = document.getElementById('vPenEnd').value;
-   if(!bStart||!bEnd||!pStart||!pEnd){ toast('Please fill in all date ranges'); return; }
-   const basicAgg = aggregateBasic(bStart, bEnd);
-   const penAgg = aggregatePenalty(pStart, pEnd);
-   window.__lastAppCalc = { basicAgg, penAgg };
+   window.__lastAppCalc = calcApp();
+   if(!window.__lastAppCalc) return;
    toast('App calculation done. Enter your payslip numbers below, then tap Compare');
    document.getElementById('payslipInputCard').scrollIntoView({behavior:'smooth'});
 });
 
-document.getElementById('btnCompare').addEventListener('click', ()=>{
-   if(!window.__lastAppCalc){ toast('Tap ① Calculate from my logged shifts first'); return; }
-   const { basicAgg, penAgg } = window.__lastAppCalc;
-   const bEnd = document.getElementById('vBasicEnd').value;
-   const rate = getRateForDate(bEnd);
+/* Compares one line. The real payslip amount is used when given; otherwise it is estimated from the
+   hours at `rate`. With a real amount, a dollar gap the hours do not explain is flagged too. */
+function compareLine(f, app, hoursText, amountText, rate){
+   const hours = parseFloat(hoursText) || 0;
+   const unitRate = f.isAllowance ? rate[f.isAllowance] : rate.base * f.pctForRate;
+   const hasAmount = amountText !== '' && Number.isFinite(Number(amountText));
+   const pay = hasAmount ? Number(amountText) : hours * unitRate;
+   const hoursGap = Math.abs(app.hours - hours);
+   const isDiff = hoursGap > 0.15 || (hasAmount && Math.abs(app.pay - pay) > 1 + hoursGap * unitRate);
+   return { hours, pay, isEstimate: !hasAmount && hours > 0, isDiff };
+}
 
-                                                       const appVals = {
-                                                          basic: basicAgg.hours,
-                                                          p15: penAgg.tiers['15'].hours,
-                                                          p175: penAgg.tiers['17.5'].hours,
-                                                          p225: penAgg.tiers['22.5'].hours,
-                                                          p50: penAgg.tiers['50'].hours,
-                                                          p100: penAgg.tiers['100'].hours,
-                                                          ot200: penAgg.otHours,
-                                                          transport: penAgg.transportCount,
-                                                          tea: penAgg.teaCount
-                                                       };
-   const appPay = {
-      basic: basicAgg.pay,
-      p15: penAgg.tiers['15'].pay,
-      p175: penAgg.tiers['17.5'].pay,
-      p225: penAgg.tiers['22.5'].pay,
-      p50: penAgg.tiers['50'].pay,
-      p100: penAgg.tiers['100'].pay,
-      ot200: penAgg.otPay,
-      transport: penAgg.transportPay,
-      tea: penAgg.teaPay
+document.getElementById('btnCompare').addEventListener('click', ()=>{
+   const calc = window.__lastAppCalc || calcApp();
+   if(!calc) return;
+   const { basicAgg, penAgg } = calc;
+   const t = penAgg.tiers;
+   const rate = getRateForDate(document.getElementById('vPayEnd').value);
+   const app = {
+      basic: basicAgg, p15: t['15'], p175: t['17.5'], p225: t['22.5'], p50: t['50'], p100: t['100'],
+      p150: t['150'], nil50: t.nil50, nil100: t.nil100,
+      ot200: { hours: penAgg.otHours, pay: penAgg.otPay },
+      ot250: { hours: penAgg.ot250Hours, pay: penAgg.ot250Pay },
+      transport: { hours: penAgg.transportCount, pay: penAgg.transportPay },
+      tea: { hours: penAgg.teaCount, pay: penAgg.teaPay }
    };
 
-                                                       let rows = '';
-   let totalAppPay = 0, totalPayslipPay = 0, anyDiff = false;
+   let rows = '', totalAppPay = 0, totalPayslipPay = 0, anyDiff = false, anyEstimate = false;
    PAYSLIP_FIELD_DEFS.forEach(f=>{
-      const inputEl = document.getElementById('ps_'+f.key);
-      const psHrs = parseFloat(inputEl.value || '0');
-      const appHrs = appVals[f.key] || 0;
-      let psPay;
-      if(f.key==='transport') psPay = psHrs * rate.transport;
-      else if(f.key==='tea') psPay = psHrs * rate.tea;
-      else if(f.fullRate) psPay = psHrs * rate.base * 2;
-      else if(f.key==='basic') psPay = psHrs * rate.base;
-      else psPay = psHrs * rate.base * f.pctForRate;
-      const aPay = appPay[f.key] || 0;
-      totalAppPay += aPay; totalPayslipPay += psPay;
-      const diffHrs = Math.abs(appHrs - psHrs);
-      const isDiff = diffHrs > 0.15;
-      if(isDiff) anyDiff = true;
-      rows += `<tr class="${isDiff?'diff':'ok'}">
+      const a = app[f.key];
+      const ps = compareLine(f, a, document.getElementById('ps_'+f.key).value, document.getElementById('psa_'+f.key).value, rate);
+      totalAppPay += a.pay; totalPayslipPay += ps.pay;
+      anyDiff = anyDiff || ps.isDiff;
+      anyEstimate = anyEstimate || ps.isEstimate;
+      rows += `<tr class="${ps.isDiff?'diff':'ok'}">
       <td>${f.label}</td>
-      <td>${fmtHrs(appHrs)}</td>
-      <td>${fmtHrs(psHrs)}</td>
-      <td>${fmtMoney(aPay)}</td>
-      <td>${fmtMoney(psPay)}</td>
-      <td>${isDiff ? (aPay>psPay?'−':'+')+fmtMoney(Math.abs(aPay-psPay)) : '✓'}</td>
+      <td>${fmtHrs(a.hours)}</td>
+      <td>${fmtHrs(ps.hours)}</td>
+      <td>${fmtMoney(a.pay)}</td>
+      <td>${fmtMoney(ps.pay)}${ps.isEstimate?' *':''}</td>
+      <td>${ps.isDiff ? (a.pay>ps.pay?'−':'+')+fmtMoney(Math.abs(a.pay-ps.pay)) : '✓'}</td>
       </tr>`;
    });
 
-                                                       let otherTotal = 0;
+   let otherTotal = 0;
    document.querySelectorAll('#otherLines .row2').forEach(row=>{
-      const label = row.querySelector('.other-label').value || 'Other';
-      const amt = parseFloat(row.querySelector('.other-amount').value||'0');
-      otherTotal += amt;
-      totalPayslipPay += amt;
+      otherTotal += parseFloat(row.querySelector('.other-amount').value||'0');
    });
+   totalPayslipPay += otherTotal;
 
-                                                       rows += `<tr class="totalrow"><td>Total</td><td></td><td></td><td>${fmtMoney(totalAppPay)}</td><td>${fmtMoney(totalPayslipPay)}</td><td>${fmtMoney(totalPayslipPay-totalAppPay)}</td></tr>`;
+   rows += `<tr class="totalrow"><td>Total</td><td></td><td></td><td>${fmtMoney(totalAppPay)}</td><td>${fmtMoney(totalPayslipPay)}</td><td>${fmtMoney(totalPayslipPay-totalAppPay)}</td></tr>`;
 
-                                                       const html = `
-                                                       <table class="calc">
-                                                       <thead><tr><th>Item</th><th>App (hrs/count)</th><th>Payslip</th><th>App est. $</th><th>Payslip $</th><th>Diff</th></tr></thead>
-                                                       <tbody>${rows}</tbody>
-                                                       </table>
-                                                       <p class="note">The "Other items" total (SPEC-PENLTY etc.) of ${fmtMoney(otherTotal)} is reference-only and added to the payslip total, but is not auto-verified.</p>
-                                                       ${anyDiff ? '<p class="note danger-text">⚠️ Rows highlighted in red differ by more than 0.15 hours. Double-check your actual roster/shift log for those items.</p>' : '<p class="note" style="color:var(--green)">✅ App calculations and your payslip mostly line up for this range.</p>'}
-                                                       `;
-   document.getElementById('compareResult').innerHTML = html;
+   document.getElementById('compareResult').innerHTML = `
+   <table class="calc">
+   <thead><tr><th>Item</th><th>App (hrs/count)</th><th>Payslip</th><th>App est. $</th><th>Payslip $</th><th>Diff</th></tr></thead>
+   <tbody>${rows}</tbody>
+   </table>
+   ${anyEstimate ? '<p class="note">* No payslip amount entered, so this is estimated from the hours at the rate on the last day of the pay window. It can be wrong if your rate changed during the period.</p>' : ''}
+   <p class="note">The "Other items" total (SPEC-PENLTY etc.) of ${fmtMoney(otherTotal)} is reference-only and added to the payslip total, but is not auto-verified.</p>
+   ${anyDiff ? '<p class="note danger-text">⚠️ Rows highlighted in red differ by more than 0.15 hours, or by a dollar amount the hours do not explain. Double-check your actual roster/shift log for those items.</p>' : '<p class="note" style="color:var(--green)">✅ App calculations and your payslip mostly line up for this range.</p>'}
+   `;
 });
 
 document.getElementById('headerSub').textContent = `${profile.level} · ${profile.dept}`;
